@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>活動詳細 | 田中しほ</title>
+  <link rel="stylesheet" href="src/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Noto+Serif+JP:wght@700;800&display=swap" rel="stylesheet">
+
+  <style>
+    #menu-toggle { z-index: 101; }
+
+    .article-year {
+      color: #666;
+      font-size: 0.95rem;
+      margin-top: -10px;
+      margin-bottom: 20px;
+    }
+    body {
+      background-color: #7DA4CD;
+    }
+  </style>
+</head>
+
+<body data-page="article">
+
+<header>
+  <nav class="header-inner">
+    <div id="header-name"></div>
+    <div id="header-nav"></div>
+    <button id="menu-toggle" aria-label="メニュー">☰</button>
+  </nav>
+</header>
+
+<main class="container">
+  <article class="article-content-wrapper">
+
+    <h1 id="article-title" class="article-detail-title"></h1>
+    <p id="article-year" class="article-year"></p>
+
+    <div id="article-content" class="article-detail-body"></div>
+    <div id="article-photos" class="article-detail-photos"></div>
+
+    <div class="back-link-area">
+      <a href="policy.html" class="back-button">活動報告一覧へ戻る</a>
+    </div>
+
+  </article>
+</main>
+
+<script src="src/header.js"></script>
+
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const id = params.get('id');
+
+  window.addEventListener('DOMContentLoaded', () => {
+    if (id) {
+      renderActivityReportDetail(id);
+    } else {
+      alert('記事IDが指定されていません。');
+    }
+  });
+
+  async function renderActivityReportDetail(id) {
+    try {
+      const response = await fetch(`/api/activity-reports?id=${id}`);
+      if (!response.ok) throw new Error('記事の取得に失敗しました。');
+      
+      const data = await response.json();
+      if (data.success && data.reports && data.reports.length > 0) {
+        const article = data.reports[0];
+
+        document.getElementById('article-title').innerText = article.title;
+        document.getElementById('article-year').innerText = `${article.year}年`;
+        // 改行を<br>に変換して表示
+        if (article.items) {
+          const content = article.items.map(item =>
+            typeof item === 'string' ? item.replace(/\n/g, '<br>') : ''
+          ).join('<br><br>');
+          document.getElementById('article-content').innerHTML = content;
+        } else {
+          document.getElementById('article-content').innerHTML = '';
+        }
+
+        const photoContainer = document.getElementById('article-photos');
+        photoContainer.innerHTML = '';
+        if (article.photos && article.photos.length > 0) {
+          article.photos.forEach(photo => {
+            const img = document.createElement('img');
+            // Cloudinary等の外部URLはそのまま、assets/で始まる場合のみローカルパス
+            if (/^https?:\/\//.test(photo)) {
+              img.src = photo;
+            } else if (photo.startsWith('assets/')) {
+              img.src = `/${photo}`;
+            } else {
+              img.src = `/assets/${photo}`;
+            }
+            img.alt = `Photo for ${article.title}`;
+            photoContainer.appendChild(img);
+          });
+        }
+
+      } else {
+        alert('指定された記事が見つかりませんでした。');
+      }
+    } catch (error) {
+      console.error('記事の取得に失敗しました:', error);
+    }
+  }
+</script>
+
+<script>
+// コメント取得関数を独立（401エラー対策のログを追加）
+async function loadComments(title) {
+  const commentList = document.getElementById('comment-list');
+  try {
+    const adminPassword = sessionStorage.getItem('adminPassword') || '';
+    // パスワードがある時だけクエリに含める
+    let url = `/api/comments?article_title=${encodeURIComponent(title)}`;
+    if (adminPassword) {
+      url += `&password=${encodeURIComponent(adminPassword)}`;
+    }
+    const commentRes = await fetch(url);
+    if (commentRes.ok) {
+      const comments = await commentRes.json();
+      if (Array.isArray(comments) && comments.length > 0) {
+        commentList.innerHTML = comments.map(comment => `
+          <div class="comment-bubble">
+            <div class="comment-name">${comment.name || '匿名'}さん</div>
+            <div class="comment-message">${comment.message}</div>
+          </div>
+        `).join('');
+      } else {
+        commentList.innerHTML = '<p>まだコメントはありません。最初の感想をお寄せください。</p>';
+      }
+    } else {
+      // ここで 401 が出なくなります
+      commentList.innerHTML = '<p>コメントを表示できませんでした。</p>';
+    }
+  } catch (e) {
+    console.error('コメント取得エラー:', e);
+  }
+}
+</script>
+  <script src="src/header.js"></script>
+</body>
+</html>

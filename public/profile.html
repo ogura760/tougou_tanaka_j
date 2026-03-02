@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>自己紹介</title>
+
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;700&family=Noto+Serif+JP:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="src/style.css">
+  <style>
+    .page-header-columns { display: flex; flex-direction: column; gap: 2rem; width: 100%; }
+    @media (min-width: 1024px) { .page-header-columns { flex-direction: row; } }
+    .page-header-left { 
+        flex: 0 0 auto;   /* ← 伸びない */
+        width: 100%;
+        max-width: 500px; /* 好きな最大幅 */
+     }
+    .map-embed-wrapper { 
+      position: relative; 
+      width: 100%; 
+      aspect-ratio: 1 / 1; 
+      border-radius: 24px; 
+      overflow: hidden; 
+      background: #f0f0f0;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+    }
+    .map-embed-wrapper iframe { border: 0; width: 100%; height: 100%; }
+
+    body {
+      background-color: #7DA4CD;
+    }
+
+    .profile {
+      background-color: #F5F7FA;
+    }
+  </style>
+</head>
+
+<body data-page="policy">
+
+<header>
+  <nav class="header-inner">
+    <div id="header-name"></div>
+    <div id="header-nav"></div>
+    <button id="menu-toggle" aria-label="メニュー">☰</button>
+  </nav>
+</header>
+
+<main>
+  <section class="profile">
+    <h1 class="profile-title" id="profile-title"></h1>
+    <div class="profile-photo" id="profile-photo"></div>
+    <div class="profile-name">
+      <h2 id="profile-name"></h2>
+      <p id="profile-name-en"></p>
+      <span id="profile-role"></span>
+    </div>
+    <div class="profile-basic" id="profile-basic"></div>
+     <section class="profile-policies">
+  <h3 id="policies-title"></h3>
+
+  <!-- ボタン -->
+  <div id="policy-buttons" class="policy-buttons"></div>
+
+  <!-- 切替表示エリア -->
+ <div class="policy-content" id="policy-text"></div>
+</section>
+    <section class="profile-history">
+      <h3>経歴</h3>
+      <div id="profile-history"></div>
+    </section>
+  </section>
+</main>
+
+<script>
+async function loadProfile() {
+  try {
+    // プロフィール基本情報用の静的データ読み込み
+    const staticRes = await fetch('data/static-texts.json');
+    const staticData = await staticRes.json();
+    let profile = staticData.profile;
+
+    // --- 各種 API からデータを取得 ---
+    try {
+      const [profileRes, careerRes, topRes] = await Promise.all([
+        fetch('/api/profile?password=admin'),
+        fetch('/api/career?password=admin'),
+        fetch('/api/top-page')
+      ]);
+
+      // 1. プロフィール基本情報の反映
+      if (profileRes.ok) {
+        const apiProfile = await profileRes.json();
+        if (apiProfile && apiProfile.Name) {
+          const photoUrl = apiProfile.IMG_URL?.trim() ? apiProfile.IMG_URL : profile.photo;
+          profile = {
+            ...profile,
+            name: apiProfile.Name,
+            photo: photoUrl,
+            basic: [
+              { label: '生年月日', value: apiProfile.birthday },
+              { label: '出身地', value: apiProfile.From },
+              { label: '家族構成', value: apiProfile.Family },
+              { label: '趣味・特技', value: apiProfile.hobby }
+            ].filter(item => item.value),
+            role: apiProfile.Job || profile.role
+          };
+        }
+      }
+
+      // 2. キャリアデータの描画
+      let careers = [];
+      if (careerRes.ok) careers = await careerRes.json();
+      
+      document.title = `${profile.name}`;
+      document.getElementById('profile-title').textContent = profile.title;
+      document.getElementById('profile-name').textContent = profile.name;
+      document.getElementById('profile-name-en').textContent = profile.name_en || '';
+      document.getElementById('profile-role').textContent = profile.role || '';
+
+      if (profile.photo) {
+        const photoUrl = profile.photo.includes('cloudinary') ? `${profile.photo}?t=${Date.now()}` : profile.photo;
+        document.getElementById('profile-photo').innerHTML = `<img src="${photoUrl}" alt="${profile.name}" loading="lazy">`;
+      }
+
+     const basicWrap = document.getElementById('profile-basic');
+basicWrap.innerHTML = '';  // 古い要素を消す
+
+profile.basic.forEach(item => {
+  const div = document.createElement('div');
+  div.className = 'basic-row';
+  div.innerHTML = `
+    <div class="label"><strong>${item.label}</strong></div>
+    <div class="value"><p>${item.value}</p></div>
+  `;
+  basicWrap.appendChild(div);
+});
+
+
+      const historyWrap = document.getElementById('profile-history');
+      historyWrap.innerHTML = '';
+      let historyItems = (Array.isArray(careers) && careers.length > 0)
+        ? careers.map(c => ({ year: c.year + '年' + c.month + '月', text: c.Content }))
+        : (profile.history || []);
+      historyItems.forEach(h => {
+        const div = document.createElement('div');
+        div.className = 'history-row';
+        div.innerHTML = `<span class="year">${h.year}</span><p>${h.text}</p>`;
+        historyWrap.appendChild(div);
+      });
+
+      // 4. 政策（ボタン切替表示）
+const policiesData = staticData.policies;
+
+if (policiesData) {
+  const policiesTitle = document.getElementById('policies-title');
+  const buttonsWrap = document.getElementById('policy-buttons');
+  const textEl = document.getElementById('policy-text');
+
+  // タイトル表示
+  policiesTitle.textContent = policiesData.title;
+
+  // 初期表示（1番目）
+  if (policiesData.items && policiesData.items.length > 0) {
+    const first = policiesData.items[0];
+
+    if (Array.isArray(first.texts)) {
+      textEl.innerHTML = first.texts
+        .map(t => `<p>${t}</p>`)
+        .join('');
+    } else {
+      textEl.textContent = first.texts || '';
+    }
+  }
+
+  // ボタン生成
+  buttonsWrap.innerHTML = '';
+  policiesData.items.forEach((item, index) => {
+    const btn = document.createElement('button');
+    btn.className = 'policy-btn';
+    btn.textContent = item.title;
+
+    btn.addEventListener('click', () => {
+      if (Array.isArray(item.texts)) {
+        textEl.innerHTML = item.texts
+          .map(t => `<p>${t}</p>`)
+          .join('');
+      } else {
+        textEl.textContent = item.texts || '';
+      }
+
+      document.querySelectorAll('.policy-btn')
+        .forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+
+    if (index === 0) btn.classList.add('active');
+    buttonsWrap.appendChild(btn);
+  });
+}
+
+
+    } catch (e) { console.error('API Error:', e); }
+  } catch (error) { console.error('Load Error:', error); }
+}
+
+loadProfile();
+</script>
+
+
+<script type="module" src="src/header.js"></script>
+</body>
+</html>
